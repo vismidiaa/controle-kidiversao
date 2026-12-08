@@ -138,6 +138,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 </div></main>
 <div class="ov" id="ov"><form class="dlg" id="frm" novalidate></form></div>
 <div class="ov" id="ovq"><div class="dlg wide" id="qed"></div></div>
+<div class="ov" id="ovp"><div class="dlg" id="pwd"></div></div>
 <div class="ov" id="ovr"><div class="dlg"><h2>Recibo da sangria</h2><p class="hint" style="margin:0">Para conferir o acerto com o responsável pelo ponto. Não é documento fiscal.</p><div id="rcpt"></div><div class="row"><button class="pri" id="rpdf">Baixar PDF</button><button id="rcopy">Copiar texto (WhatsApp)</button><span class="sp"></span><button id="rclose">Fechar</button></div></div></div>
 <div class="toast" id="toast"><span id="tmsg"></span><button class="sm" id="tundo">Desfazer</button></div>
 <script src="firebase-config.js"></script>
@@ -167,7 +168,7 @@ const S={maquinas:[],produtos:[],compras:[],vendas:[],config:[],cotacoes:[]};
 const cfg=()=>S.config.find(x=>x.id==='geral')||{};
 const alertDays=()=>num(cfg().diasAlerta)||15;
 const KEYS=Object.keys(S);
-let F=null,fdb=null,auth=null,me=null,role=null,unsubs=[],ACC=[];
+let FA=null,F=null,fdb=null,auth=null,me=null,role=null,unsubs=[],ACC=[];
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
 const KEEP=['criadoPor','criadoPorEmail','criadoEm'];
 function put(col,item){
@@ -194,32 +195,56 @@ function gate(kind){
   const G={
     setup:'<h2>Falta configurar</h2><p>Preencha o arquivo <b>firebase-config.js</b> com os dados do seu projeto Firebase.</p>',
     erro:'<h2>Sem conexão</h2><p>Não foi possível carregar o sistema. Verifique a internet e recarregue.</p><button class="pri" onclick="location.reload()">Recarregar</button>',
-    login:'<h2>Entrar</h2><p>Use a sua conta Google autorizada.</p><button class="pri" id="glogin">Entrar com Google</button><p id="lerr"></p>',
+    login:'<h2>Entrar</h2><form id="lform" style="display:grid;gap:12px;width:min(320px,100%);text-align:left"><label>Usuário<input id="luser" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label>Senha<input id="lpass" type="password" autocomplete="current-password" required></label><button class="pri">Entrar</button><p class="neg" id="lerr" style="margin:0"></p></form><p class="hint">Esqueceu a senha? Peça ao administrador.</p>',
     carregando:'<h2>Carregando…</h2>',
-    negado:'<h2>Sem acesso</h2><p>A conta <b>'+esc(me&&me.email)+'</b> ainda não foi liberada. Peça ao administrador para adicionar este e-mail em Ajustes → Acessos.</p><button id="gout">Sair e usar outra conta</button>'
+    negado:'<h2>Sem acesso</h2><p>O usuário <b>'+esc(me&&uname(me.email))+'</b> está sem acesso. Peça ao administrador para liberar em Ajustes → Acessos.</p><button id="gout">Sair</button>'
   };
   $('#gate').innerHTML='<div class="gate">'+G[kind]+'</div>';$('#gate').style.display='';
-  const gl=$('#glogin');if(gl)gl.onclick=login;
+  const lf=$('#lform');if(lf){lf.onsubmit=login;$('#luser').focus()}
   const go=$('#gout');if(go)go.onclick=()=>F.signOut(auth);
   $('#who').innerHTML='';status(kind==='login'?'Desconectado':kind==='negado'?'Sem acesso':'Carregando…');
 }
-async function login(){
-  const p=new F.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});
-  try{await F.signInWithPopup(auth,p)}catch(e){
-    if(e&&/popup-blocked|operation-not-supported|popup-closed-by-browser/.test(e.code||''))return F.signInWithRedirect(auth,p);
-    if(e&&e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request'){const l=$('#lerr');if(l)l.textContent='Não foi possível entrar ('+(e.code||'erro')+').'}
-  }
+const DOM='kidiversao.app';
+const toEmail=u=>{u=String(u||'').trim().toLowerCase();return u.includes('@')?u:u+'@'+DOM};
+const uname=e=>{e=String(e||'').toLowerCase();return e.endsWith('@'+DOM)?e.slice(0,-DOM.length-1):e};
+const AERR=e=>{const c=(e&&e.code)||'';return /invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)?'Usuário ou senha incorretos.':/too-many-requests/.test(c)?'Muitas tentativas. Espere alguns minutos.':/network/.test(c)?'Sem internet.':/weak-password/.test(c)?'A senha precisa ter pelo menos 6 caracteres.':/email-already-in-use/.test(c)?'Esse usuário já existe.':'Erro ('+c+').'};
+async function login(e){
+  e.preventDefault();const l=$('#lerr'),b=$('#lform button');l.textContent='';b.disabled=true;
+  try{await F.signInWithEmailAndPassword(auth,toEmail($('#luser').value),$('#lpass').value)}catch(err){l.textContent=AERR(err)}
+  b.disabled=false;
+}
+function openPw(){
+  $('#pwd').innerHTML='<h2>Trocar senha</h2><div class="fg"><label class="w">Senha atual<input type="password" id="pw0" autocomplete="current-password"></label><label>Nova senha<input type="password" id="pw1" autocomplete="new-password"></label><label>Repita a nova senha<input type="password" id="pw2" autocomplete="new-password"></label></div><div class="row"><button class="pri" id="pwok">Salvar</button><button id="pwx">Cancelar</button></div><p class="neg" id="pwerr"></p>';
+  $('#ovp').classList.add('on');$('#pw0').focus();
+  $('#pwx').onclick=()=>$('#ovp').classList.remove('on');
+  $('#pwok').onclick=async()=>{const a=$('#pw1').value,er=$('#pwerr');
+    if(a.length<6){er.textContent='A nova senha precisa ter pelo menos 6 caracteres.';return}
+    if(a!==$('#pw2').value){er.textContent='As senhas não conferem.';return}
+    try{await F.reauthenticateWithCredential(me,F.EmailAuthProvider.credential(me.email,$('#pw0').value));await F.updatePassword(me,a);$('#ovp').classList.remove('on');toast('Senha alterada.')}catch(e){er.textContent=AERR(e)}};
+}
+let secAuth=null;
+async function criarUsuario(e){
+  e.preventDefault();const h=$('#acch'),u=$('#accu').value.trim().toLowerCase(),pw=$('#accs').value,pap=$('#accp').value;
+  if(!/^[a-z0-9._-]{3,30}$/.test(u)){h.textContent='Usuário: 3 a 30 letras minúsculas, números, ponto, traço ou _ (sem espaço nem acento).';return}
+  if(pw.length<6){h.textContent='A senha precisa ter pelo menos 6 caracteres.';return}
+  const em=toEmail(u);h.textContent='Criando…';let msg='';
+  try{
+    if(!secAuth)secAuth=F.getAuth(FA.initializeApp(FIREBASE_CONFIG,'cadastro'));
+    try{await F.createUserWithEmailAndPassword(secAuth,em,pw)}catch(err){if(!/email-already-in-use/.test(err.code||''))throw err;msg='Esse usuário já existia: o acesso foi liberado, mas a senha continua a antiga.'}
+    await F.signOut(secAuth).catch(()=>{});
+    await F.setDoc(F.doc(fdb,'acessos',em),{papel:pap,criado:new Date().toISOString()});
+    h.textContent=msg;$('#accu').value='';$('#accs').value='';toast('Usuário '+u+' liberado.'+(msg?'':' Passe a senha para a pessoa.'));
+  }catch(err){h.textContent=AERR(err)}
 }
 function stopAll(){for(const u of unsubs)u();unsubs=[];for(const k of KEYS)S[k]=[];ACC=[]}
 async function start(){
   if(!window.FIREBASE_CONFIG||!FIREBASE_CONFIG.apiKey||/COLE_AQUI/.test(FIREBASE_CONFIG.apiKey)){gate('setup');return}
-  let A,AU,FS;
-  try{[A,AU,FS]=await Promise.all([import(FB+'firebase-app.js'),import(FB+'firebase-auth.js'),import(FB+'firebase-firestore.js')])}catch(e){gate('erro');return}
+  let AU,FS;
+  try{[FA,AU,FS]=await Promise.all([import(FB+'firebase-app.js'),import(FB+'firebase-auth.js'),import(FB+'firebase-firestore.js')])}catch(e){gate('erro');return}
   F={...AU,...FS};
-  const app=A.initializeApp(FIREBASE_CONFIG);
+  const app=FA.initializeApp(FIREBASE_CONFIG);
   auth=AU.getAuth(app);
   try{fdb=FS.initializeFirestore(app,{localCache:FS.persistentLocalCache({tabManager:FS.persistentMultipleTabManager()})})}catch(e){fdb=FS.getFirestore(app)}
-  AU.getRedirectResult(auth).catch(()=>{});
   gate('carregando');
   AU.onAuthStateChanged(auth,u=>{me=u;role=null;if(!u){gate('login');return}resolveRole()});
 }
@@ -227,13 +252,13 @@ async function resolveRole(){
   gate('carregando');
   const email=me.email.toLowerCase(),ref=F.doc(fdb,'acessos',email);let p=null;
   try{const sn=await F.getDoc(ref);if(sn.exists())p=sn.data().papel}catch(e){}
-  if(!p&&navigator.onLine){try{await F.setDoc(ref,{papel:'admin',nome:me.displayName||'',criado:new Date().toISOString()});p='admin'}catch(e){}}
+  if(!p&&navigator.onLine){try{await F.setDoc(ref,{papel:'admin',criado:new Date().toISOString()});p='admin'}catch(e){}}
   if(p!=='admin'&&p!=='coletor'){gate('negado');return}
   role=p;
   document.body.classList.remove('locked');document.body.classList.toggle('coletor',role==='coletor');$('#gate').style.display='none';
   $('#tabV').textContent=role==='coletor'?'Minhas coletas':'Vendas';
-  $('#who').innerHTML='<span>'+esc(me.displayName||me.email)+' · '+(role==='admin'?'admin':'coletor')+'</span><button class="ghost sm" id="sair">Sair</button>';
-  $('#sair').onclick=()=>F.signOut(auth);
+  $('#who').innerHTML='<span>'+esc(uname(me.email))+' · '+(role==='admin'?'admin':'coletor')+'</span><button class="ghost sm" id="senha">Trocar senha</button><button class="ghost sm" id="sair">Sair</button>';
+  $('#sair').onclick=()=>F.signOut(auth);$('#senha').onclick=openPw;
   subscribe();render();
 }
 function subscribe(){
@@ -580,8 +605,8 @@ function vProdutos(){
 function vAjustes(){
   const c=cfg();
   return '<div class="row"><h2 style="margin:0">Ajustes</h2><span class="sp"></span><button class="pri sm" data-new="config">Editar ajustes</button></div><div class="cards"><div class="card"><b>'+esc(c.nomeOp||'Sem nome da operação')+'</b><span class="mut">'+esc([c.contato,c.documento].filter(Boolean).join(' · ')||'Sem contato')+'</span><span>Alerta de máquina parada: '+alertDays()+' dias</span></div>'+
-    '<div class="card"><b>Acessos</b>'+ACC.slice().sort((a,b)=>a.id.localeCompare(b.id)).map(a=>'<span style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span>'+esc(a.id)+' <span class="tag">'+(a.papel==='admin'?'administrador':'coletor')+'</span></span>'+(a.id===me.email.toLowerCase()?'<span class="mut">você</span>':'<button class="sm" data-acc-rm="'+esc(a.id)+'">Remover</button>')+'</span>').join('')+
-    '<form id="accf" class="row" style="margin:8px 0 0"><input id="acce" type="email" placeholder="e-mail Google" required style="flex:1 1 180px"><select id="accp" class="f"><option value="coletor">Coletor</option><option value="admin">Administrador</option></select><button class="pri sm">Adicionar</button></form><span class="hint">Coletor só lança coletas e vê as próprias. Administrador vê e altera tudo.</span></div>'+
+    '<div class="card"><b>Acessos</b>'+ACC.slice().sort((a,b)=>a.id.localeCompare(b.id)).map(a=>'<span style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span>'+esc(uname(a.id))+' <span class="tag">'+(a.papel==='admin'?'administrador':'coletor')+'</span></span>'+(a.id===me.email.toLowerCase()?'<span class="mut">você</span>':'<button class="sm" data-acc-rm="'+esc(a.id)+'">Remover</button>')+'</span>').join('')+
+    '<form id="accf" class="row" style="margin:8px 0 0" autocomplete="off"><input id="accu" placeholder="usuário (ex.: joao)" autocapitalize="none" spellcheck="false" style="flex:1 1 140px"><input id="accs" type="text" placeholder="senha inicial" style="flex:1 1 120px"><select id="accp" class="f"><option value="coletor">Coletor</option><option value="admin">Administrador</option></select><button class="pri sm">Criar usuário</button></form><span class="hint neg" id="acch"></span><span class="hint">Coletor só lança coletas e vê as próprias. Administrador vê e altera tudo. Cada um pode trocar a própria senha no botão “Trocar senha”. Se alguém esquecer a senha, remova e crie um usuário novo.</span></div>'+
     '<div class="card"><b>Backup</b><span>'+S.maquinas.length+' máquinas · '+S.produtos.length+' produtos · '+S.vendas.length+' coletas · '+S.compras.length+' compras · '+S.cotacoes.length+' cotações</span><div class="row" style="margin:6px 0 0"><button class="sm" id="bkp">Baixar backup (JSON)</button></div>'+
     '<details><summary>Importar backup</summary><p class="hint">Cole o JSON do backup (inclusive o copiado na versão antiga). Registros com o mesmo id são substituídos.</p><textarea id="impt" placeholder="{ &quot;maquinas&quot;: [...] }"></textarea><div class="row" style="margin:6px 0 0"><button class="sm" id="impb">Importar</button><span class="hint" id="imph"></span></div></details></div></div>';
 }
@@ -606,8 +631,8 @@ function render(){
   const b=(id,fn)=>{const e=$('#'+id);if(e)e.onchange=()=>{fn(e.value);render()}};
   const bk=$('#bkp');if(bk)bk.onclick=()=>saveFile('backup-maquinas-'+today()+'.json',new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));
   const ib=$('#impb');if(ib)ib.onclick=doImport;
-  const af=$('#accf');if(af)af.onsubmit=e=>{e.preventDefault();const em=$('#acce').value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))return;F.setDoc(F.doc(fdb,'acessos',em),{papel:$('#accp').value,criado:new Date().toISOString()}).catch(fail);toast('Acesso liberado para '+em+'.')};
-  for(const rb of document.querySelectorAll('[data-acc-rm]'))rb.onclick=()=>{F.deleteDoc(F.doc(fdb,'acessos',rb.dataset.accRm)).catch(fail);toast('Acesso removido.')};
+  const af=$('#accf');if(af)af.onsubmit=criarUsuario;
+  for(const rb of document.querySelectorAll('[data-acc-rm]'))rb.onclick=()=>{F.deleteDoc(F.doc(fdb,'acessos',rb.dataset.accRm)).catch(fail);toast('Acesso de '+uname(rb.dataset.accRm)+' removido.')};
   b('selMes',v=>mes=v);b('fMaq',v=>fMaq=v);b('fMes',v=>fMes=v);b('fMes2',v=>fMes=v);
 }
 addEventListener('hashchange',render);
