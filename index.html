@@ -160,7 +160,8 @@ const brDate=d=>d?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(2,4):'';
 const num=v=>{if(typeof v==='number')return v;let s=String(v||'').trim().replace(/\s|R\$/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=parseFloat(s);return isFinite(n)?n:0};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const COLS=['#d62828','#2a6fdb','#f2a900','#2a9d8f','#8e44ad','#e76f51','#3d5a80','#c9184a'];
-const CATS={mercadoria:'Mercadoria',manutencao:'Manutenção',transporte:'Transporte / combustível',aluguel:'Aluguel de ponto',outros:'Outros'};
+const CATS={mercadoria:'Mercadoria',manutencao:'Manutenção',transporte:'Transporte / frete',aluguel:'Aluguel de ponto',colaboradores:'Colaboradores',outros:'Outros',investimento:'Investimento em máquinas',emprestimo:'Empréstimos / parcelas'};
+const FORA=['investimento','emprestimo'];
 const TIPOS=['Bolinhas / cápsulas','Snacks e bebidas','Pelúcia / garra','Outra'];
 
 /* ---------- dados ---------- */
@@ -280,8 +281,10 @@ const bruto=v=>num(v.dinheiro)+num(v.pix);
 const liq=v=>bruto(v)-num(v.comissao);
 function mesTot(k){
   const vs=S.vendas.filter(v=>ym(v.data)===k),cs=S.compras.filter(c=>ym(c.data)===k);
-  const fat=vs.reduce((a,v)=>a+bruto(v),0),com=vs.reduce((a,v)=>a+num(v.comissao),0),gas=cs.reduce((a,c)=>a+num(c.valor),0);
-  return{vs,cs,fat,com,gas,luc:fat-com-gas,din:vs.reduce((a,v)=>a+num(v.dinheiro),0),pix:vs.reduce((a,v)=>a+num(v.pix),0)};
+  const op=cs.filter(c=>!FORA.includes(c.categoria)),sum=a=>a.reduce((x,c)=>x+num(c.valor),0);
+  const fat=vs.reduce((a,v)=>a+bruto(v),0),com=vs.reduce((a,v)=>a+num(v.comissao),0),gas=sum(op);
+  const inv=sum(cs.filter(c=>c.categoria==='investimento')),emp=sum(cs.filter(c=>c.categoria==='emprestimo'));
+  return{vs,cs:op,inv,emp,fat,com,gas,luc:fat-com-gas,din:vs.reduce((a,v)=>a+num(v.dinheiro),0),pix:vs.reduce((a,v)=>a+num(v.pix),0)};
 }
 function estoque(){
   return S.produtos.map(p=>{
@@ -549,7 +552,8 @@ function vResumo(){
   h+='<div class="kpis"><div class="kpi big"><div class="l">Lucro do mês</div><div class="num">'+money(T.luc)+'</div><div class="d">'+(dlt(T.luc,P.luc)||'faturamento − comissões − compras')+'</div></div>'+
     '<div class="kpi"><div class="l">Faturamento bruto</div><div class="num">'+money(T.fat)+'</div><div class="d">'+money(T.din)+' dinheiro · '+money(T.pix)+' pix</div></div>'+
     '<div class="kpi"><div class="l">Comissões dos pontos</div><div class="num">'+money(T.com)+'</div><div class="d">'+T.vs.length+' coleta'+(T.vs.length===1?'':'s')+'</div></div>'+
-    '<div class="kpi"><div class="l">Compras e despesas</div><div class="num">'+money(T.gas)+'</div><div class="d">'+T.cs.length+' lançamento'+(T.cs.length===1?'':'s')+'</div></div></div>';
+    '<div class="kpi"><div class="l">Compras e despesas</div><div class="num">'+money(T.gas)+'</div><div class="d">'+T.cs.length+' lançamento'+(T.cs.length===1?'':'s')+'</div></div></div>'+
+    (T.inv||T.emp?'<p class="mut" style="margin:-16px 0 24px">Fora do lucro neste mês: '+[T.inv?'investimento em máquinas '+money(T.inv):'',T.emp?'empréstimos / parcelas '+money(T.emp):''].filter(Boolean).join(' · ')+'.</p>':'');
   // por máquina
   const pm=S.maquinas.map(m=>{const vs=T.vs.filter(v=>v.maquinaId===m.id);const all=S.vendas.filter(v=>v.maquinaId===m.id).map(v=>v.data).sort();const last=all[all.length-1];
     return{m,b:vs.reduce((a,v)=>a+bruto(v),0),l:vs.reduce((a,v)=>a+liq(v),0),last}}).sort((a,b)=>b.b-a.b);
@@ -608,7 +612,7 @@ function vAjustes(){
     '<div class="card"><b>Acessos</b>'+ACC.slice().sort((a,b)=>a.id.localeCompare(b.id)).map(a=>'<span style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span>'+esc(uname(a.id))+' <span class="tag">'+(a.papel==='admin'?'administrador':'coletor')+'</span></span>'+(a.id===me.email.toLowerCase()?'<span class="mut">você</span>':'<button class="sm" data-acc-rm="'+esc(a.id)+'">Remover</button>')+'</span>').join('')+
     '<form id="accf" class="row" style="margin:8px 0 0" autocomplete="off"><input id="accu" placeholder="usuário (ex.: joao)" autocapitalize="none" spellcheck="false" style="flex:1 1 140px"><input id="accs" type="text" placeholder="senha inicial" style="flex:1 1 120px"><select id="accp" class="f"><option value="coletor">Coletor</option><option value="admin">Administrador</option></select><button class="pri sm">Criar usuário</button></form><span class="hint neg" id="acch"></span><span class="hint">Coletor só lança coletas e vê as próprias. Administrador vê e altera tudo. Cada um pode trocar a própria senha no botão “Trocar senha”. Se alguém esquecer a senha, remova e crie um usuário novo.</span></div>'+
     '<div class="card"><b>Backup</b><span>'+S.maquinas.length+' máquinas · '+S.produtos.length+' produtos · '+S.vendas.length+' coletas · '+S.compras.length+' compras · '+S.cotacoes.length+' cotações</span><div class="row" style="margin:6px 0 0"><button class="sm" id="bkp">Baixar backup (JSON)</button></div>'+
-    '<details><summary>Importar backup</summary><p class="hint">Cole o JSON do backup (inclusive o copiado na versão antiga). Registros com o mesmo id são substituídos.</p><textarea id="impt" placeholder="{ &quot;maquinas&quot;: [...] }"></textarea><div class="row" style="margin:6px 0 0"><button class="sm" id="impb">Importar</button><span class="hint" id="imph"></span></div></details></div></div>';
+    '<details><summary>Importar backup</summary><p class="hint">Escolha o arquivo .json ou cole o conteúdo abaixo. Registros com o mesmo id são substituídos.</p><input type="file" id="impf" accept=".json,application/json" style="margin:4px 0 8px"><textarea id="impt" placeholder="{ &quot;maquinas&quot;: [...] }"></textarea><div class="row" style="margin:6px 0 0"><button class="sm" id="impb">Importar</button><span class="hint" id="imph"></span></div></details></div></div>';
 }
 let impPending=null;
 async function doImport(){
@@ -627,10 +631,11 @@ function render(){
   if(!role)return;
   const r=route();
   for(const a of document.querySelectorAll('#tabs a'))a.classList.toggle('on',a.getAttribute('href')==='#'+r);
-  for(const k in VIEWS){const el=$('#v-'+k);el.classList.toggle('on',k===r);if(k===r)el.innerHTML=VIEWS[k]()}
+  for(const k in VIEWS){const el=$('#v-'+k);el.classList.toggle('on',k===r);if(k===r&&!(k==='ajustes'&&$('#impt')&&$('#impt').value.trim()))el.innerHTML=VIEWS[k]()}
   const b=(id,fn)=>{const e=$('#'+id);if(e)e.onchange=()=>{fn(e.value);render()}};
   const bk=$('#bkp');if(bk)bk.onclick=()=>saveFile('backup-maquinas-'+today()+'.json',new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));
   const ib=$('#impb');if(ib)ib.onclick=doImport;
+  const iff=$('#impf');if(iff)iff.onchange=async()=>{const f=iff.files[0];if(f){$('#impt').value=await f.text();impPending=null;$('#imph').textContent='Arquivo carregado: clique em Importar.'}};
   const af=$('#accf');if(af)af.onsubmit=criarUsuario;
   for(const rb of document.querySelectorAll('[data-acc-rm]'))rb.onclick=()=>{F.deleteDoc(F.doc(fdb,'acessos',rb.dataset.accRm)).catch(fail);toast('Acesso de '+uname(rb.dataset.accRm)+' removido.')};
   b('selMes',v=>mes=v);b('fMaq',v=>fMaq=v);b('fMes',v=>fMes=v);b('fMes2',v=>fMes=v);
