@@ -21,7 +21,7 @@ compras, cotações com frete rateado, estoque e lucro do mês.
 
 ### 2. GitHub Pages
 **Settings → Pages → Source: Deploy from a branch → Branch `main` / `(root)` → Save.**
-Em um ou dois minutos o sistema fica em `https://vismidiaa.github.io/controle-maquinas/`.
+Em um ou dois minutos o sistema fica em `https://vismidiaa.github.io/controle-kidiversao/`.
 
 ### 3. Primeiro acesso
 1. Entre com o e-mail que você colocou nas regras: ele vira administrador automaticamente.
