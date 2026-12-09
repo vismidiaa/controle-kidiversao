@@ -167,15 +167,16 @@ const CATS={mercadoria:'Mercadoria',manutencao:'Manutenção',transporte:'Transp
 const FORA=['investimento','emprestimo'];
 const CATD=Object.entries(CATS).filter(([k])=>k!=='mercadoria');
 const isMer=c=>!c.categoria||c.categoria==='mercadoria';
+const isSaldo=c=>c.categoria==='saldo';
 const STORE={despesas:'compras'};
 const TIPOS=['Bolinhas / cápsulas','Snacks e bebidas','Pelúcia / garra','Outra'];
 
 /* ---------- dados ---------- */
-const S={maquinas:[],produtos:[],compras:[],vendas:[],config:[],cotacoes:[],caixa:[]};
+const S={maquinas:[],produtos:[],compras:[],vendas:[],config:[],cotacoes:[]};
 const cfg=()=>S.config.find(x=>x.id==='geral')||{};
 const alertDays=()=>num(cfg().diasAlerta)||15;
 const KEYS=Object.keys(S);
-let FA=null,F=null,fdb=null,auth=null,me=null,role=null,unsubs=[],ACC=[],caixaBloq=false;
+let FA=null,F=null,fdb=null,auth=null,me=null,role=null,unsubs=[],ACC=[];
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
 const KEEP=['criadoPor','criadoPorEmail','criadoEm'];
 function put(col,item){
@@ -273,8 +274,7 @@ function subscribe(){
   const ok=new Set(),need=want.length+1;status('Carregando…');
   const done=(k,snap)=>{if(!snap.metadata.fromCache)ok.add(k);netStatus(ok.size>=need)};
   const err=e=>{status('Erro');note('Erro ao ler os dados ('+esc(e&&e.code)+'). Recarregue a página.')};
-  caixaBloq=false;
-  for(const k of want)unsubs.push(F.onSnapshot(F.collection(fdb,k),snap=>{S[k]=snap.docs.map(d=>({id:d.id,...d.data()}));done(k,snap);render()},k==='caixa'?(e=>{caixaBloq=true;ok.add(k);render()}):err));
+  for(const k of want)unsubs.push(F.onSnapshot(F.collection(fdb,k),snap=>{S[k]=snap.docs.map(d=>({id:d.id,...d.data()}));done(k,snap);render()},err));
   if(role==='admin')unsubs.push(F.onSnapshot(F.collection(fdb,'acessos'),snap=>{ACC=snap.docs.map(d=>({id:d.id,...d.data()}));done('acessos',snap);render()},err));
   else unsubs.push(F.onSnapshot(F.query(F.collection(fdb,'vendas'),F.where('criadoPor','==',me.uid)),snap=>{S.vendas=snap.docs.map(d=>({id:d.id,...d.data()}));done('vendas',snap);render()},err));
 }
@@ -287,7 +287,7 @@ const pr=id=>S.produtos.find(p=>p.id===id);
 const bruto=v=>num(v.dinheiro)+num(v.pix);
 const liq=v=>bruto(v)-num(v.comissao);
 function mesTot(k){
-  const vs=S.vendas.filter(v=>ym(v.data)===k),cs=S.compras.filter(c=>ym(c.data)===k);
+  const vs=S.vendas.filter(v=>ym(v.data)===k),cs=S.compras.filter(c=>ym(c.data)===k&&!isSaldo(c));
   const op=cs.filter(c=>!FORA.includes(c.categoria)),sum=a=>a.reduce((x,c)=>x+num(c.valor),0);
   const fat=vs.reduce((a,v)=>a+bruto(v),0),com=vs.reduce((a,v)=>a+num(v.comissao),0),gas=sum(op);
   const inv=sum(cs.filter(c=>c.categoria==='investimento')),ec=cs.filter(c=>c.categoria==='emprestimo');
@@ -297,10 +297,9 @@ function mesTot(k){
   return{vs,cs:op,mer,desp,inv,emp,empPag,empRec,sai,caixa:fat+empRec-sai,fat,com,gas,luc:fat-com-gas,din:vs.reduce((a,v)=>a+num(v.dinheiro),0),pix:vs.reduce((a,v)=>a+num(v.pix),0)};
 }
 function caixaAtual(){
-  const s=S.caixa.find(x=>x.id==='inicial')||{},d=s.data||'';
-  const vs=S.vendas.filter(v=>!d||String(v.data)>=d),cs=S.compras.filter(c=>!d||String(c.data)>=d);
-  const ent=vs.reduce((a,v)=>a+liq(v),0),sai=cs.reduce((a,c)=>a+num(c.valor),0);
-  return{tem:!!d,ini:num(s.valor),data:d,ent,sai,v:num(s.valor)+ent-sai};
+  const sd=S.compras.filter(isSaldo),ini=-sd.reduce((a,c)=>a+num(c.valor),0),d=sd.map(c=>c.data).sort()[0]||'';
+  const ent=S.vendas.reduce((a,v)=>a+liq(v),0),sai=S.compras.filter(c=>!isSaldo(c)).reduce((a,c)=>a+num(c.valor),0);
+  return{tem:sd.length>0,ini,data:d,ent,sai,v:ini+ent-sai};
 }
 function estoque(){
   return S.produtos.map(p=>{
@@ -338,9 +337,6 @@ const FORMS={
     ['data','Data','date'],['categoria','Categoria','select',CATD,'Investimento e empréstimo saem do caixa, mas não do lucro.'],
     ['descricao','Descrição','text','ex.: troca de mola, gasolina, parcela 3/10','w'],['valor','Valor','money','Empréstimo recebido: valor negativo (ex.: -6000).'],['fornecedor','Pago a','text'],
     ['obs','Observações','text',null,'w']]},
-  caixa:{t:'Saldo inicial do caixa',f:()=>[
-    ['data','Data do saldo','date','Coletas e gastos a partir desta data entram na conta.'],['valor','Dinheiro em caixa nessa data','money'],
-    ['obs','Observações','text',null,'w']]},
   maquinas:{t:'Máquina',f:()=>[
     ['nome','Nome / apelido','text'],['local','Ponto (estabelecimento)','text'],
     ['responsavel','Responsável no ponto','text'],['telefone','Telefone do ponto','text'],
@@ -350,18 +346,17 @@ const FORMS={
   config:{t:'Ajustes',f:()=>[['nomeOp','Nome da sua operação','text','Aparece no recibo.','w'],['contato','Seu contato (telefone / Instagram)','text'],['documento','CPF / CNPJ (opcional)','text'],['diasAlerta','Alertar máquina sem coleta após (dias)','int']]},
   produtos:{t:'Produto',f:()=>[['nome','Nome','text',null,'w'],['unidade','Unidade','text','ex.: cápsula, pacote, unidade'],['minimo','Estoque mínimo','int','Avisa quando o saldo ficar abaixo.']]}
 };
-const REQ={vendas:['data','maquinaId'],compras:['data','valor'],despesas:['data','valor'],caixa:['data'],maquinas:['nome'],produtos:['nome'],config:[]};
+const REQ={vendas:['data','maquinaId'],compras:['data','valor'],despesas:['data','valor'],maquinas:['nome'],produtos:['nome'],config:[]};
 let cur=null,comEdit=false;
 function openForm(col,id,pre){
   if(col==='vendas'&&!optM().length){location.hash='maquinas';note('Cadastre uma máquina antes de registrar coletas.');return}
   const sc=STORE[col]||col;
-  if(col==='caixa'&&!id)id='inicial';
   const it=id?S[sc].find(x=>x.id===id):null;
   const d=it?{...it}:{data:today(),categoria:col==='despesas'?'manutencao':'mercadoria',ativa:true,tipo:TIPOS[0],comissaoPct:0,unidade:'unidade'};
   if(!it&&col==='vendas'){const l=lastVenda();d.maquinaId=pre&&mq(pre)?pre:l&&mq(l.maquinaId)?l.maquinaId:optM()[0][0]}
   if(col==='config'){Object.assign(d,{diasAlerta:alertDays()},it||{})}
-  const fixo=col==='config'||col==='caixa';
-  cur={col,sc,id:it?it.id:(col==='config'?'geral':col==='caixa'?'inicial':null)};comEdit=!!it;
+  const fixo=col==='config';
+  cur={col,sc,id:it?it.id:(col==='config'?'geral':null)};comEdit=!!it;
   const F=FORMS[col];
   $('#frm').innerHTML='<h2>'+(fixo?F.t:(it?'Editar ':'Nova ')+F.t.toLowerCase())+'</h2><div class="fg">'+F.f().map(([k,l,t,o,h])=>{
     const hint=typeof o==='string'?o:(typeof h==='string'&&h!=='w'?h:'');const w=h==='w'||o==='w'?' w':'';const v=d[k]??'';
@@ -555,7 +550,7 @@ function csvText(col){
   const n=v=>String((+v||0).toFixed(2)).replace('.',',');
   let rows;
   if(col==='vendas')rows=[['Data','Máquina','Dinheiro','Pix/cartão','Bruto','Comissão','Líquido','Jogadas','Produto reposto','Qtd reposta','Obs'],...sorted('vendas').map(v=>[v.data,(mq(v.maquinaId)||{}).nome,n(v.dinheiro),n(v.pix),n(bruto(v)),n(v.comissao),n(liq(v)),v.jogadas||'',(pr(v.produtoId)||{}).nome||'',v.reposto||'',v.obs])];
-  else rows=[['Data','Categoria','Produto','Descrição','Qtd','Valor','Fornecedor','Obs'],...sorted('compras').filter(c=>col==='despesas'?!isMer(c):isMer(c)).map(c=>[c.data,CATS[c.categoria]||c.categoria,(pr(c.produtoId)||{}).nome||'',c.descricao,c.qtd||'',n(c.valor),c.fornecedor,c.obs])];
+  else rows=[['Data','Categoria','Produto','Descrição','Qtd','Valor','Fornecedor','Obs'],...sorted('compras').filter(c=>col==='despesas'?!isMer(c)&&!isSaldo(c):isMer(c)).map(c=>[c.data,CATS[c.categoria]||c.categoria,(pr(c.produtoId)||{}).nome||'',c.descricao,c.qtd||'',n(c.valor),c.fornecedor,c.obs])];
   return rows.map(r=>r.map(q).join(';')).join('\n');
 }
 async function csv(col,copy,btn){
@@ -567,7 +562,7 @@ async function csv(col,copy,btn){
 /* ---------- telas ---------- */
 const sorted=col=>S[col].slice().sort((a,b)=>String(b.data).localeCompare(String(a.data))||String(b.atualizado).localeCompare(String(a.atualizado)));
 let mes=ym(today()),fMaq='',fMes='';
-function months(){const s=new Set([ym(today())]);for(const v of S.vendas)s.add(ym(v.data));for(const c of S.compras)s.add(ym(c.data));return[...s].filter(Boolean).sort().reverse()}
+function months(){const s=new Set([ym(today())]);for(const v of S.vendas)s.add(ym(v.data));for(const c of S.compras)if(!isSaldo(c))s.add(ym(c.data));return[...s].filter(Boolean).sort().reverse()}
 const sel=(id,opts,v)=>'<select class="f" id="'+id+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(a===v?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select>';
 const dlt=(a,b)=>{if(!b)return'';const p=(a-b)/Math.abs(b)*100;return(p>=0?'▲ ':'▼ ')+Math.abs(p).toFixed(0)+'% vs mês anterior'};
 
@@ -575,8 +570,8 @@ function vResumo(){
   if(!S.maquinas.length&&!S.vendas.length&&!S.compras.length)return '<div class="empty"><h2>Bem-vindo!</h2><p>Comece cadastrando suas máquinas e produtos. Depois, a cada coleta, registre quanto saiu do cofre; a cada ida ao fornecedor, registre a compra.</p><div class="row" style="justify-content:center"><button class="pri" data-new="maquinas">Cadastrar máquina</button><button data-new="produtos">Cadastrar produto</button></div></div>';
   const T=mesTot(mes),P=mesTot(ymShift(mes,-1)),C=caixaAtual();
   let h='<div class="kpis"><div class="kpi cx"><div class="l">Caixa atual</div><div class="num '+(C.v<0?'neg':'')+'">'+money(C.v)+'</div><div class="d">'+
-    (caixaBloq?'Atualize as regras do Firebase para salvar o saldo inicial.':C.tem?'saldo de '+money(C.ini)+' em '+brDate(C.data)+' + receitas líquidas '+money(C.ent)+' − despesas e compras '+money(C.sai):'Sem saldo inicial: conta só os lançamentos.')+
-    '</div><div class="row" style="margin:8px 0 0"><button class="sm" data-new="caixa">'+(C.tem?'Ajustar saldo inicial':'Definir saldo inicial')+'</button></div></div></div>';
+    (C.tem?'saldo de '+money(C.ini)+' em '+brDate(C.data)+' + receitas líquidas '+money(C.ent)+' − despesas e compras '+money(C.sai):'receitas líquidas '+money(C.ent)+' − despesas e compras '+money(C.sai))+
+    '</div></div></div>';
   h+='<div class="row"><h2 style="margin:0">Resumo de '+ymLabel(mes)+'</h2><span class="sp"></span>'+sel('selMes',months().map(k=>[k,ymLabel(k)]),mes)+'</div>';
   h+='<div class="kpis"><div class="kpi big"><div class="l">Lucro do mês</div><div class="num">'+money(T.luc)+'</div><div class="d">'+(dlt(T.luc,P.luc)||'receitas − comissões − compras − despesas operacionais')+'</div></div>'+
     '<div class="kpi"><div class="l">Receitas</div><div class="num">'+money(T.fat)+'</div><div class="d">'+T.vs.length+' coleta'+(T.vs.length===1?'':'s')+' · '+money(T.din)+' dinheiro · '+money(T.pix)+' pix</div></div>'+
@@ -626,7 +621,7 @@ function vCompras(){
 }
 let fCat='';
 function vDespesas(){
-  let cs=sorted('compras').filter(c=>!isMer(c));if(fMes)cs=cs.filter(c=>ym(c.data)===fMes);
+  let cs=sorted('compras').filter(c=>!isMer(c)&&!isSaldo(c));if(fMes)cs=cs.filter(c=>ym(c.data)===fMes);
   const tot=a=>a.reduce((x,c)=>x+num(c.valor),0),all=cs;if(fCat)cs=cs.filter(c=>c.categoria===fCat);
   let h='<div class="row"><h2 style="margin:0">Despesas</h2><span class="sp"></span>'+sel('fCat',[['','Todas as categorias'],...CATD],fCat)+sel('fMes3',[['','Todos os meses'],...months().map(k=>[k,ymLabel(k)])],fMes)+'<button class="pri sm" data-new="despesas">+ Despesa</button></div>';
   if(!all.length)return h+'<div class="empty">Nenhuma despesa'+(fMes?' nesse mês':'')+'. Manutenção, frete, aluguel de ponto, colaboradores, investimentos em máquinas e parcelas de empréstimo ficam aqui.</div>';
