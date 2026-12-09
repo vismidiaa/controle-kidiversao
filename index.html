@@ -316,6 +316,25 @@ function estoque(){
   }).sort((a,b)=>String(a.nome).localeCompare(b.nome));
 }
 const daysSince=d=>Math.round((new Date(today())-new Date(d))/864e5);
+/* arrecadação por dia: cada coleta dividida pelos dias desde a coleta anterior da mesma máquina */
+const JAN=180;
+function coletasMaq(id){
+  const g={};
+  for(const v of S.vendas)if(v.maquinaId===id&&v.data){const x=g[v.data]=g[v.data]||{data:v.data,b:0,l:0,ids:[]};x.b+=bruto(v);x.l+=liq(v);x.ids.push(v.id)}
+  const a=Object.values(g).sort((x,y)=>x.data.localeCompare(y.data));
+  a.forEach((c,i)=>{c.dias=i?Math.round((new Date(c.data)-new Date(a[i-1].data))/864e5):null;c.pd=c.dias?c.b/c.dias:null;c.lpd=c.dias?c.l/c.dias:null});
+  return a;
+}
+function desemp(id){
+  const a=coletasMaq(id),desde=ymdShift(today(),-JAN),w=a.filter(c=>c.dias&&c.data>=desde);
+  const dias=w.reduce((x,c)=>x+c.dias,0),b=w.reduce((x,c)=>x+c.b,0),l=w.reduce((x,c)=>x+c.l,0);
+  const ult=a.length&&a[a.length-1].dias?a[a.length-1]:null;
+  const ant=w.filter(c=>c!==ult),da=ant.reduce((x,c)=>x+c.dias,0),pa=da?ant.reduce((x,c)=>x+c.b,0)/da:null;
+  return{a,n:w.length,dias,pd:dias?b/dias:null,lpd:dias?l/dias:null,ciclo:w.length?dias/w.length:null,ult,pa};
+}
+function ymdShift(d,n){const t=new Date(d+'T12:00:00');t.setDate(t.getDate()+n);return t.toISOString().slice(0,10)}
+const pdia=v=>v==null?'—':money(v)+'/dia';
+const vsMedia=(v,m)=>{if(v==null||!m)return'';const p=(v-m)/m*100;return '<span class="'+(p>=0?'pos':'neg')+'">'+(p>=0?'▲ ':'▼ ')+Math.abs(p).toFixed(0)+'%</span>'};
 function machStats(m){
   const vs=S.vendas.filter(v=>v.maquinaId===m.id).sort((a,b)=>String(a.data).localeCompare(b.data));
   const last=vs[vs.length-1],dias=last?daysSince(last.data):null,r5=vs.slice(-5);
@@ -406,6 +425,7 @@ document.addEventListener('click',e=>{
   const qb=e.target.closest('[data-q]');if(qb){const v=qb.dataset.q;openQ(v==='new'||v==='compra'?null:v,v==='compra');return}
   const qd=e.target.closest('[data-qdel]');if(qd){del('cotacoes',qd.dataset.qdel);return}
   const rb=e.target.closest('[data-rec]');if(rb){const v=S.vendas.find(x=>x.id===rb.dataset.rec);if(v)showRecibo(v);return}
+  const hi=e.target.closest('[data-hist]');if(hi){fMaq=hi.dataset.hist;fMes='';location.hash='vendas';render();scrollTo(0,0);return}
   const ed=e.target.closest('[data-edit]');if(ed){const[c,id]=ed.dataset.edit.split(':');openForm(c,id);return}
   const ex=e.target.closest('[data-csv]');if(ex){csv(ex.dataset.csv,ex.dataset.copy==='1',ex);return}
 });
@@ -595,13 +615,11 @@ function vResumo(){
     (fo.length?'<tr><td colspan="2" class="mut" style="padding-top:14px">Fora do lucro, só mexem no caixa:</td></tr>'+fo.map(([v,l])=>ln(l,money(Math.abs(v)))).join(''):'')+
     ln('<b>Caixa no mês</b> (tudo que entrou − tudo que saiu)','<b class="'+(T.caixa<0?'neg':'')+'">'+(T.caixa>0?'+ ':'')+money(T.caixa)+'</b>','tot')+
     '</tbody></table></details>';
-  // por máquina
-  const pm=S.maquinas.map(m=>{const vs=T.vs.filter(v=>v.maquinaId===m.id);const all=S.vendas.filter(v=>v.maquinaId===m.id).map(v=>v.data).sort();const last=all[all.length-1];
-    return{m,b:vs.reduce((a,v)=>a+bruto(v),0),l:vs.reduce((a,v)=>a+liq(v),0),last}}).sort((a,b)=>b.b-a.b);
-  const mx=Math.max(1,...pm.map(x=>x.b));
-  h+='<div class="grid2"><div><h2>Por máquina</h2><div class="legend"><span>Barra: faturamento bruto · valor: líquido após comissão</span></div><div class="bars">'+(pm.length?pm.map(x=>{
-    const dias=x.last?Math.round((new Date(today())-new Date(x.last))/864e5):null;
-    return '<div class="bar"><span title="'+esc(x.m.nome)+'"><span class="dot" style="background:'+mColor(x.m.id)+'"></span>'+esc(x.m.nome)+'<br><span class="mut" style="font-size:12px">'+(dias==null?'sem coleta':'coleta há '+dias+'d')+'</span></span><div class="tr"><div class="f" style="width:'+(x.b/mx*100).toFixed(1)+'%;background:'+mColor(x.m.id)+'"></div></div><span class="v">'+money(x.l)+'</span></div>'}).join(''):'<p class="mut">Nenhuma máquina cadastrada.</p>')+'</div></div>';
+  // por máquina: média por dia
+  const pm=S.maquinas.filter(m=>m.ativa!==false).map(m=>{const d=desemp(m.id),st=machStats(m);return{m,d,dias:st.dias}}).sort((a,b)=>(b.d.pd||0)-(a.d.pd||0));
+  const mx=Math.max(1,...pm.map(x=>x.d.pd||0));
+  h+='<div class="grid2"><div><h2>Por máquina</h2><div class="legend"><span>Arrecadação média por dia nos últimos 6 meses, já descontando o tempo entre as coletas. <a href="#maquinas">Ver comparativo</a></span></div><div class="bars">'+(pm.length?pm.map(x=>
+    '<div class="bar"><span title="'+esc(x.m.nome)+'"><span class="dot" style="background:'+mColor(x.m.id)+'"></span>'+esc(x.m.nome)+'<br><span class="mut" style="font-size:12px">'+(x.dias==null?'sem coleta':'coleta há '+x.dias+'d')+'</span></span><div class="tr"><div class="f" style="width:'+((x.d.pd||0)/mx*100).toFixed(1)+'%;background:'+mColor(x.m.id)+'"></div></div><span class="v">'+(x.d.pd==null?'<span class="mut">—</span>':money(x.d.pd)+'<span class="mut" style="font-size:12px">/dia</span>')+'</span></div>').join(''):'<p class="mut">Nenhuma máquina cadastrada.</p>')+'</div></div>';
   // 6 meses
   const ks=[];for(let i=5;i>=0;i--)ks.push(ymShift(mes,-i));
   const ts=ks.map(k=>({k,...mesTot(k)}));const m6=Math.max(1,...ts.map(t=>Math.max(t.fat,t.com+t.gas)));
@@ -618,9 +636,12 @@ function vVendas(){
   let h='<div class="row"><h2 style="margin:0">'+(role==='admin'?'Receitas (coletas)':'Minhas coletas')+'</h2><span class="sp"></span>'+sel('fMaq',[['','Todas as máquinas'],...S.maquinas.map(m=>[m.id,m.nome])],fMaq)+sel('fMes',[['','Todos os meses'],...months().map(k=>[k,ymLabel(k)])],fMes)+'<button class="pri sm" data-new="vendas">+ Coleta</button></div>';
   if(!vs.length)return h+'<div class="empty">Nenhuma coleta '+(fMaq||fMes?'com esse filtro':'registrada ainda')+'. Ao abrir o cofre de uma máquina, registre aqui o que saiu.</div>';
   const t=k=>vs.reduce((a,v)=>a+(k==='b'?bruto(v):k==='l'?liq(v):num(v[k])),0);
-  h+='<table class="stack"><thead><tr><th>Data</th><th>Máquina</th><th class="n">Dinheiro</th><th class="n">Pix</th><th class="n">Comissão</th><th class="n">Líquido</th><th>Reposição</th><th></th></tr></thead><tbody>'+vs.map(v=>{const m=mq(v.maquinaId);const p=pr(v.produtoId);
-    return '<tr><td>'+brDate(v.data)+'</td><td><span class="dot" style="background:'+mColor(v.maquinaId)+'"></span>'+esc(m?m.nome:'(removida)')+(v.obs?'<br><span class="mut">'+esc(v.obs)+'</span>':'')+'</td><td class="n">'+money(v.dinheiro)+'</td><td class="n">'+money(v.pix)+'</td><td class="n">'+money(v.comissao)+'</td><td class="n"><b>'+money(liq(v))+'</b></td><td>'+(v.reposto?esc(v.reposto+' × '+(p?p.nome:'item')):'')+'</td><td class="n"><button class="sm" data-rec="'+esc(v.id)+'">Recibo</button> '+(role==='admin'?'<button class="sm" data-edit="vendas:'+esc(v.id)+'">Editar</button>':'')+'</td></tr>'}).join('')+
-    '</tbody><tfoot><tr><td>Total</td><td>'+vs.length+(vs.length===1?' coleta':' coletas')+'</td><td class="n">'+money(t('dinheiro'))+'</td><td class="n">'+money(t('pix'))+'</td><td class="n">'+money(t('comissao'))+'</td><td class="n">'+money(t('l'))+'</td><td></td><td></td></tr></tfoot></table>';
+  const adm=role==='admin',PD={},MED={};
+  if(adm)for(const m of S.maquinas){const a=coletasMaq(m.id),w=a.filter(c=>c.dias),dd=w.reduce((x,c)=>x+c.dias,0);MED[m.id]=dd?w.reduce((x,c)=>x+c.b,0)/dd:0;for(const c of a)PD[c.ids[0]]=c}
+  if(adm&&fMaq&&MED[fMaq])h+='<p class="mut">Média geral de '+esc((mq(fMaq)||{}).nome)+': <b>'+pdia(MED[fMaq])+'</b>. ▲▼ mostra cada coleta contra essa média.</p>';
+  h+='<table class="stack"><thead><tr><th>Data</th><th>Máquina</th><th class="n">Dinheiro</th><th class="n">Pix</th><th class="n">Comissão</th><th class="n">Líquido</th>'+(adm?'<th class="n">Dias</th><th class="n">Por dia</th>':'')+'<th>Reposição</th><th></th></tr></thead><tbody>'+vs.map(v=>{const m=mq(v.maquinaId);const p=pr(v.produtoId);const c=PD[v.id];
+    return '<tr><td>'+brDate(v.data)+'</td><td><span class="dot" style="background:'+mColor(v.maquinaId)+'"></span>'+esc(m?m.nome:'(removida)')+(v.obs?'<br><span class="mut">'+esc(v.obs)+'</span>':'')+'</td><td class="n">'+money(v.dinheiro)+'</td><td class="n">'+money(v.pix)+'</td><td class="n">'+money(v.comissao)+'</td><td class="n"><b>'+money(liq(v))+'</b></td>'+(adm?'<td class="n">'+(c&&c.dias?c.dias:'')+'</td><td class="n">'+(c&&c.pd!=null?money(c.pd)+' '+vsMedia(c.pd,MED[v.maquinaId]):'')+'</td>':'')+'<td>'+(v.reposto?esc(v.reposto+' × '+(p?p.nome:'item')):'')+'</td><td class="n"><button class="sm" data-rec="'+esc(v.id)+'">Recibo</button> '+(role==='admin'?'<button class="sm" data-edit="vendas:'+esc(v.id)+'">Editar</button>':'')+'</td></tr>'}).join('')+
+    '</tbody><tfoot><tr><td>Total</td><td>'+vs.length+(vs.length===1?' coleta':' coletas')+'</td><td class="n">'+money(t('dinheiro'))+'</td><td class="n">'+money(t('pix'))+'</td><td class="n">'+money(t('comissao'))+'</td><td class="n">'+money(t('l'))+'</td>'+(adm?'<td></td><td></td>':'')+'<td></td><td></td></tr></tfoot></table>';
   if(role!=='admin')return h+'<p class="hint">Errou algum valor? Peça ao administrador para corrigir.</p>';
   return h+'<div class="row" style="margin-top:16px"><button class="sm" data-csv="vendas">Baixar CSV</button><button class="sm" data-csv="vendas" data-copy="1">Copiar CSV</button></div>';
 }
@@ -650,6 +671,11 @@ function vDespesas(){
 function vMaquinas(){
   let h='<div class="row"><h2 style="margin:0">Máquinas</h2><span class="sp"></span><button class="pri sm" data-new="maquinas">+ Máquina</button></div>';
   if(!S.maquinas.length)return h+'<div class="empty">Cadastre cada máquina com o local onde está e a comissão combinada com o ponto. A comissão é calculada sozinha em cada coleta.</div>';
+  const cmp=S.maquinas.filter(m=>m.ativa!==false).map(m=>({m,d:desemp(m.id)})).sort((a,b)=>(b.d.pd||0)-(a.d.pd||0));
+  h+='<h2 style="margin-top:8px">Comparativo por ponto</h2><p class="mut" style="margin-top:-8px">Cada coleta é dividida pelos dias desde a coleta anterior. Assim, ficar mais tempo sem coletar não parece lucro maior. Média dos últimos 6 meses.</p>'+
+    '<table class="stack"><thead><tr><th>Máquina</th><th class="n">Arrecada por dia</th><th class="n">Líquido por dia</th><th class="n">Coleta a cada</th><th>Última coleta</th><th></th></tr></thead><tbody>'+cmp.map(({m,d})=>{const u=d.ult;
+      return '<tr><td><span class="dot" style="background:'+mColor(m.id)+'"></span><b>'+esc(m.nome)+'</b></td><td class="n"><b>'+pdia(d.pd)+'</b></td><td class="n">'+pdia(d.lpd)+'</td><td class="n">'+(d.ciclo?Math.round(d.ciclo)+' dias':'—')+'</td><td>'+(u?brDate(u.data)+': '+money(u.b)+' em '+u.dias+' dia'+(u.dias===1?'':'s')+' = <b>'+pdia(u.pd)+'</b> '+vsMedia(u.pd,d.pa):'<span class="mut">precisa de 2 coletas</span>')+'</td><td class="n"><button class="sm" data-hist="'+esc(m.id)+'">Ver coletas</button></td></tr>'}).join('')+
+    '</tbody></table><p class="hint">▲▼ compara a última coleta com a média das anteriores no período.</p><h2 style="margin-top:28px">Cadastro das máquinas</h2>';
   return h+'<div class="cards">'+S.maquinas.slice().sort((a,b)=>String(a.nome).localeCompare(b.nome)).map(m=>{
     const vs=S.vendas.filter(v=>v.maquinaId===m.id),tot=vs.reduce((a,v)=>a+liq(v),0),st=machStats(m),late=m.ativa!==false&&(st.dias==null||st.dias>=alertDays());
     return '<div class="card"><b><span class="dot" style="background:'+mColor(m.id)+'"></span>'+esc(m.nome)+(m.ativa===false?' <span class="tag">inativa</span>':'')+'</b><span class="mut">'+esc([m.local||'sem ponto',m.bairro,m.tipo].filter(Boolean).join(' · '))+'</span>'+(m.responsavel||m.telefone?'<span class="mut">'+esc([m.responsavel,m.telefone].filter(Boolean).join(' · '))+'</span>':'')+'<span>'+(num(m.preco)?money(m.preco)+' por jogada · ':'')+num(m.comissaoPct)+'% para o ponto</span><span>'+vs.length+' coleta'+(vs.length===1?'':'s')+' · '+money(tot)+' líquido no total</span><span class="'+(late?'neg':'mut')+'">'+(st.last?'Última coleta há '+st.dias+' dia'+(st.dias===1?'':'s')+' ('+brDate(st.last.data)+')':'Nenhuma coleta ainda')+'</span><div class="row" style="margin:6px 0 0">'+(m.ativa!==false?'<button class="pri sm" data-new="vendas" data-m="'+esc(m.id)+'">Registrar coleta</button>':'')+'<button class="sm" data-edit="maquinas:'+esc(m.id)+'">Editar</button></div></div>'}).join('')+'</div>';
