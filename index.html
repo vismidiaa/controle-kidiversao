@@ -52,6 +52,8 @@ nav a.on{color:var(--ink);border-color:var(--red)}
 .kpi .d{font-size:13px;color:var(--mut)}
 .kpi.cx{background:var(--blue);color:#fff}.kpi.cx .l,.kpi.cx .d{color:#fff;opacity:.92}.kpi.cx .num{font-size:clamp(30px,5vw,44px)}.kpi.cx button{background:#fff;color:#1d3f8a;border-color:#fff}
 .kpi .d a{color:inherit}
+.kpis.k3{grid-template-columns:repeat(3,1fr)}@media(max-width:620px){.kpis.k3{grid-template-columns:1fr 1fr}.kpis.k3 .big{grid-column:1/-1}.kpis.k3 .num{font-size:22px}.kpis.k3 .big .num{font-size:30px}}
+.det{margin:-14px 0 28px}.det summary{cursor:pointer;color:var(--mut);font-size:14px}.mini{max-width:520px;margin-top:8px}.mini td{padding:5px 0;border:0}.mini tr.tot td{border-top:1px solid var(--line,#ddd)}
 .kpi.big{background:var(--red);color:#fff}.kpi.big .l,.kpi.big .d{color:#fff;opacity:.9}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px}
 .bars{display:grid;gap:10px}
@@ -573,19 +575,20 @@ const dlt=(a,b)=>{if(!b)return'';const p=(a-b)/Math.abs(b)*100;return(p>=0?'▲ 
 
 function vResumo(){
   if(!S.maquinas.length&&!S.vendas.length&&!S.compras.length)return '<div class="empty"><h2>Bem-vindo!</h2><p>Comece cadastrando suas máquinas e produtos. Depois, a cada coleta, registre quanto saiu do cofre; a cada ida ao fornecedor, registre a compra.</p><div class="row" style="justify-content:center"><button class="pri" data-new="maquinas">Cadastrar máquina</button><button data-new="produtos">Cadastrar produto</button></div></div>';
-  const T=mesTot(mes),P=mesTot(ymShift(mes,-1)),C=caixaAtual();
+  const T=mesTot(mes),P=mesTot(ymShift(mes,-1)),C=caixaAtual(),cg=T.com+T.gas;
+  const ln=(l,v,c)=>'<tr'+(c?' class="'+c+'"':'')+'><td>'+l+'</td><td class="n">'+v+'</td></tr>';
   let h='<div class="kpis"><div class="kpi cx"><div class="l">Caixa atual</div><div class="num '+(C.v<0?'neg':'')+'">'+money(C.v)+'</div><div class="d">'+
-    (C.tem?'saldo de '+money(C.ini)+' em '+brDate(C.data)+' + receitas líquidas '+money(C.ent)+' − despesas e compras '+money(C.sai):'receitas líquidas '+money(C.ent)+' − despesas e compras '+money(C.sai))+
-    '</div></div>'+(Math.abs(C.deveVM)>0.004?'<div class="kpi"><div class="l">Devo à Visual Mídia</div><div class="num '+(C.deveVM>0?'neg':'')+'">'+money(C.deveVM)+'</div><div class="d">'+(C.deveVM>0?'compras pagas pela VM ainda não devolvidas':'devolvido a mais')+' · <a href="#despesas" data-new="despesas" data-cat="devolucao">lançar devolução</a></div></div>':'')+'</div>';
-  h+='<div class="row"><h2 style="margin:0">Resumo de '+ymLabel(mes)+'</h2><span class="sp"></span>'+sel('selMes',months().map(k=>[k,ymLabel(k)]),mes)+'</div>';
-  h+='<div class="kpis"><div class="kpi big"><div class="l">Lucro do mês</div><div class="num">'+money(T.luc)+'</div><div class="d">'+(dlt(T.luc,P.luc)||'receitas − comissões − compras − despesas operacionais')+'</div></div>'+
-    '<div class="kpi"><div class="l">Receitas</div><div class="num">'+money(T.fat)+'</div><div class="d">'+T.vs.length+' coleta'+(T.vs.length===1?'':'s')+' · '+money(T.din)+' dinheiro · '+money(T.pix)+' pix</div></div>'+
-    '<div class="kpi"><div class="l">Comissões dos pontos</div><div class="num">'+money(T.com)+'</div><div class="d">'+(T.fat?(T.com/T.fat*100).toFixed(0)+'% das receitas':'—')+'</div></div>'+
-    '</div>';
-  const fora=[T.vm?['Pago pela Visual Mídia',money(T.vm),'entra no lucro, mas não saiu do caixa']:null,T.dev?['Devolvido à Visual Mídia',money(T.dev),'sai do caixa, não do lucro']:null,T.inv?['Investimento em máquinas',money(T.inv),'fora do lucro, mas mexe no caixa']:null,T.empPag?['Empréstimos / parcelas pagas',money(T.empPag),'fora do lucro, mas mexe no caixa']:null,T.empRec?['Empréstimo recebido','+ '+money(T.empRec),'fora do lucro, mas mexe no caixa']:null].filter(Boolean);
-  h+='<div class="kpis" style="margin-top:-16px">'+'<div class="kpi"><div class="l">Compras (mercadoria)</div><div class="num">'+money(T.mer)+'</div><div class="d"><a href="#compras">ver compras</a></div></div>'+
-    '<div class="kpi"><div class="l">Despesas operacionais</div><div class="num">'+money(T.desp)+'</div><div class="d"><a href="#despesas">ver despesas</a></div></div>'+fora.map(([l,v,d])=>'<div class="kpi"><div class="l">'+l+'</div><div class="num">'+v+'</div><div class="d">'+d+'</div></div>').join('')+
-    '<div class="kpi"><div class="l">Saldo do mês no caixa</div><div class="num '+(T.caixa<0?'neg':'')+'">'+(T.caixa>0?'+ ':'')+money(T.caixa)+'</div><div class="d">tudo que entrou − tudo que saiu ('+money(T.sai)+')</div></div></div>';
+    (C.deveVM>0.004?'Deve '+money(C.deveVM)+' à Visual Mídia · <a href="#despesas" data-new="despesas" data-cat="devolucao">lançar devolução</a>':'dinheiro que o Kidiversão tem hoje')+'</div></div></div>';
+  h+='<div class="row"><h2 style="margin:0">Mês</h2><span class="sp"></span>'+sel('selMes',months().map(k=>[k,ymLabel(k)]),mes)+'</div>';
+  h+='<div class="kpis k3"><div class="kpi big"><div class="l">Lucro do mês</div><div class="num">'+money(T.luc)+'</div><div class="d">'+(dlt(T.luc,P.luc)||'o que entrou − os gastos')+'</div></div>'+
+    '<div class="kpi"><div class="l">Entrou</div><div class="num">'+money(T.fat)+'</div><div class="d">'+T.vs.length+' coleta'+(T.vs.length===1?'':'s')+'</div></div>'+
+    '<div class="kpi"><div class="l">Gastos</div><div class="num">'+money(cg)+'</div><div class="d">comissões, compras e despesas</div></div></div>';
+  const fo=[[T.vm,'Brindes pagos pela Visual Mídia (não saiu do caixa)'],[T.dev,'Devolvido à Visual Mídia'],[T.inv,'Investimento em máquinas'],[T.empPag,'Parcelas de empréstimo'],[-T.empRec,'Empréstimo recebido']].filter(x=>x[0]);
+  h+='<details class="det"><summary>Ver detalhes do mês</summary><table class="mini"><tbody>'+
+    ln('Entrou (coletas)',money(T.fat))+ln('− Comissões dos pontos',money(T.com))+ln('− Compras de mercadoria',money(T.mer))+ln('− Despesas operacionais',money(T.desp))+ln('<b>= Lucro do mês</b>','<b>'+money(T.luc)+'</b>','tot')+
+    (fo.length?'<tr><td colspan="2" class="mut" style="padding-top:14px">Fora do lucro, só mexem no caixa:</td></tr>'+fo.map(([v,l])=>ln(l,money(Math.abs(v)))).join(''):'')+
+    ln('<b>Caixa no mês</b> (tudo que entrou − tudo que saiu)','<b class="'+(T.caixa<0?'neg':'')+'">'+(T.caixa>0?'+ ':'')+money(T.caixa)+'</b>','tot')+
+    '</tbody></table></details>';
   // por máquina
   const pm=S.maquinas.map(m=>{const vs=T.vs.filter(v=>v.maquinaId===m.id);const all=S.vendas.filter(v=>v.maquinaId===m.id).map(v=>v.data).sort();const last=all[all.length-1];
     return{m,b:vs.reduce((a,v)=>a+bruto(v),0),l:vs.reduce((a,v)=>a+liq(v),0),last}}).sort((a,b)=>b.b-a.b);
@@ -630,8 +633,6 @@ function vDespesas(){
   const tot=a=>a.reduce((x,c)=>x+num(c.valor),0),all=cs;if(fCat)cs=cs.filter(c=>c.categoria===fCat);
   let h='<div class="row"><h2 style="margin:0">Despesas</h2><span class="sp"></span>'+sel('fCat',[['','Todas as categorias'],...CATD],fCat)+sel('fMes3',[['','Todos os meses'],...months().map(k=>[k,ymLabel(k)])],fMes)+'<button class="pri sm" data-new="despesas">+ Despesa</button></div>';
   if(!all.length)return h+'<div class="empty">Nenhuma despesa'+(fMes?' nesse mês':'')+'. Manutenção, frete, aluguel de ponto, colaboradores, investimentos em máquinas e parcelas de empréstimo ficam aqui.</div>';
-  const op=all.filter(c=>!FORA.includes(c.categoria)),fo=all.filter(c=>FORA.includes(c.categoria));
-  h+='<div class="kpis"><div class="kpi"><div class="l">Operacionais</div><div class="num">'+money(tot(op))+'</div><div class="d">entram no lucro do mês</div></div><div class="kpi"><div class="l">Investimentos, empréstimos e devoluções</div><div class="num">'+money(tot(fo))+'</div><div class="d">só mexem no caixa</div></div></div>';
   h+='<p>'+CATD.map(([k,l])=>{const t=tot(all.filter(c=>c.categoria===k));return t?'<span class="tag">'+esc(l)+': '+money(t)+'</span>':''}).filter(Boolean).join(' ')+'</p>';
   if(!cs.length)return h+'<div class="empty">Nenhuma despesa nessa categoria.</div>';
   h+='<table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="n">Valor</th><th></th></tr></thead><tbody>'+cs.map(c=>
