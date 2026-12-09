@@ -283,8 +283,10 @@ function mesTot(k){
   const vs=S.vendas.filter(v=>ym(v.data)===k),cs=S.compras.filter(c=>ym(c.data)===k);
   const op=cs.filter(c=>!FORA.includes(c.categoria)),sum=a=>a.reduce((x,c)=>x+num(c.valor),0);
   const fat=vs.reduce((a,v)=>a+bruto(v),0),com=vs.reduce((a,v)=>a+num(v.comissao),0),gas=sum(op);
-  const inv=sum(cs.filter(c=>c.categoria==='investimento')),emp=sum(cs.filter(c=>c.categoria==='emprestimo'));
-  return{vs,cs:op,inv,emp,fat,com,gas,luc:fat-com-gas,din:vs.reduce((a,v)=>a+num(v.dinheiro),0),pix:vs.reduce((a,v)=>a+num(v.pix),0)};
+  const inv=sum(cs.filter(c=>c.categoria==='investimento')),ec=cs.filter(c=>c.categoria==='emprestimo');
+  const empPag=sum(ec.filter(c=>num(c.valor)>0)),empRec=-sum(ec.filter(c=>num(c.valor)<0)),emp=empPag-empRec;
+  const sai=com+gas+inv+empPag;
+  return{vs,cs:op,inv,emp,empPag,empRec,sai,caixa:fat+empRec-sai,fat,com,gas,luc:fat-com-gas,din:vs.reduce((a,v)=>a+num(v.dinheiro),0),pix:vs.reduce((a,v)=>a+num(v.pix),0)};
 }
 function estoque(){
   return S.produtos.map(p=>{
@@ -553,7 +555,9 @@ function vResumo(){
     '<div class="kpi"><div class="l">Faturamento bruto</div><div class="num">'+money(T.fat)+'</div><div class="d">'+money(T.din)+' dinheiro · '+money(T.pix)+' pix</div></div>'+
     '<div class="kpi"><div class="l">Comissões dos pontos</div><div class="num">'+money(T.com)+'</div><div class="d">'+T.vs.length+' coleta'+(T.vs.length===1?'':'s')+'</div></div>'+
     '<div class="kpi"><div class="l">Compras e despesas</div><div class="num">'+money(T.gas)+'</div><div class="d">'+T.cs.length+' lançamento'+(T.cs.length===1?'':'s')+'</div></div></div>'+
-    (T.inv||T.emp?'<p class="mut" style="margin:-16px 0 24px">Fora do lucro neste mês: '+[T.inv?'investimento em máquinas '+money(T.inv):'',T.emp?'empréstimos / parcelas '+money(T.emp):''].filter(Boolean).join(' · ')+'.</p>':'');
+    '<div class="kpis" style="margin-top:-16px"><div class="kpi"><div class="l">Total de saídas</div><div class="num">'+money(T.sai)+'</div><div class="d">'+[T.com?'comissões '+money(T.com):'',T.gas?'despesas '+money(T.gas):'',T.inv?'investimento '+money(T.inv):'',T.empPag?'empréstimos/parcelas '+money(T.empPag):''].filter(Boolean).join(' · ')+'</div></div>'+
+    '<div class="kpi"><div class="l">Sobrou no caixa</div><div class="num '+(T.caixa<0?'neg':'')+'">'+money(T.caixa)+'</div><div class="d">entradas'+(T.empRec?' + empréstimo recebido '+money(T.empRec):'')+' − todas as saídas</div></div></div>'+
+    ((T.inv||T.empPag)?'<p class="mut" style="margin:-16px 0 24px">Investimentos e parcelas de empréstimo entram nas saídas e no caixa, mas não no lucro do mês.</p>':'');
   // por máquina
   const pm=S.maquinas.map(m=>{const vs=T.vs.filter(v=>v.maquinaId===m.id);const all=S.vendas.filter(v=>v.maquinaId===m.id).map(v=>v.data).sort();const last=all[all.length-1];
     return{m,b:vs.reduce((a,v)=>a+bruto(v),0),l:vs.reduce((a,v)=>a+liq(v),0),last}}).sort((a,b)=>b.b-a.b);

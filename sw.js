@@ -1,5 +1,5 @@
 // Guarda o app no aparelho para abrir mesmo sem internet. Os dados ficam no cache do próprio Firebase.
-const C = 'maquinas-v2';
+const C = 'maquinas-v3';
 const SHELL = ['./', 'index.html', 'firebase-config.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
