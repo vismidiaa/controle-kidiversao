@@ -165,13 +165,14 @@ const brDate=d=>d?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(2,4):'';
 const num=v=>{if(typeof v==='number')return v;let s=String(v||'').trim().replace(/\s|R\$/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=parseFloat(s);return isFinite(n)?n:0};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const COLS=['#d62828','#2a6fdb','#f2a900','#2a9d8f','#8e44ad','#e76f51','#3d5a80','#c9184a'];
-const CATS={mercadoria:'Mercadoria',manutencao:'Manutenção',transporte:'Transporte / frete',aluguel:'Aluguel de ponto',colaboradores:'Colaboradores',outros:'Outros',investimento:'Investimento em máquinas',emprestimo:'Empréstimos / parcelas',devolucao:'Devolução à Visual Mídia'};
+const CATS={mercadoria:'Brindes / mercadoria',manutencao:'Manutenção',transporte:'Transporte / frete',aluguel:'Aluguel de ponto',colaboradores:'Colaboradores',outros:'Outros',investimento:'Investimento em máquinas',emprestimo:'Empréstimos / parcelas',devolucao:'Devolução à Visual Mídia'};
 const FORA=['investimento','emprestimo','devolucao'];
 const PAG=[['','Dinheiro do Kidiversão'],['vm','Dinheiro da Visual Mídia (devolver depois)']];
 const isVM=c=>c.pagoPor==='vm';
-const CATD=Object.entries(CATS).filter(([k])=>k!=='mercadoria');
+const CATD=[...Object.entries(CATS).filter(([k])=>k!=='mercadoria'),['mercadoria','Brindes / mercadoria (sem itens)']];
 const isMer=c=>!c.categoria||c.categoria==='mercadoria';
 const isSaldo=c=>c.categoria==='saldo';
+const isItem=c=>isMer(c)&&!!c.produtoId;
 const STORE={despesas:'compras'};
 const TIPOS=['Bolinhas / cápsulas','Snacks e bebidas','Pelúcia / garra','Outra'];
 
@@ -562,7 +563,7 @@ function csvText(col){
   const n=v=>String((+v||0).toFixed(2)).replace('.',',');
   let rows;
   if(col==='vendas')rows=[['Data','Máquina','Dinheiro','Pix/cartão','Bruto','Comissão','Líquido','Jogadas','Produto reposto','Qtd reposta','Obs'],...sorted('vendas').map(v=>[v.data,(mq(v.maquinaId)||{}).nome,n(v.dinheiro),n(v.pix),n(bruto(v)),n(v.comissao),n(liq(v)),v.jogadas||'',(pr(v.produtoId)||{}).nome||'',v.reposto||'',v.obs])];
-  else rows=[['Data','Categoria','Produto','Descrição','Qtd','Valor','Pago com','Fornecedor','Obs'],...sorted('compras').filter(c=>col==='despesas'?!isMer(c)&&!isSaldo(c):isMer(c)).map(c=>[c.data,CATS[c.categoria]||c.categoria,(pr(c.produtoId)||{}).nome||'',c.descricao,c.qtd||'',n(c.valor),isVM(c)?'Visual Mídia':'Kidiversão',c.fornecedor,c.obs])];
+  else rows=[['Data','Categoria','Produto','Descrição','Qtd','Valor','Pago com','Fornecedor','Obs'],...sorted('compras').filter(c=>col==='despesas'?!isItem(c)&&!isSaldo(c):isItem(c)).map(c=>[c.data,CATS[c.categoria]||c.categoria,(pr(c.produtoId)||{}).nome||'',c.descricao,c.qtd||'',n(c.valor),isVM(c)?'Visual Mídia':'Kidiversão',c.fornecedor,c.obs])];
   return rows.map(r=>r.map(q).join(';')).join('\n');
 }
 async function csv(col,copy,btn){
@@ -624,10 +625,10 @@ function vVendas(){
   return h+'<div class="row" style="margin-top:16px"><button class="sm" data-csv="vendas">Baixar CSV</button><button class="sm" data-csv="vendas" data-copy="1">Copiar CSV</button></div>';
 }
 function vCompras(){
-  let cs=sorted('compras').filter(isMer);if(fMes)cs=cs.filter(c=>ym(c.data)===fMes);
+  let cs=sorted('compras').filter(isItem);if(fMes)cs=cs.filter(c=>ym(c.data)===fMes);
   let h='<div class="row"><h2 style="margin:0">Compras de mercadoria</h2><span class="sp"></span>'+sel('fMes2',[['','Todos os meses'],...months().map(k=>[k,ymLabel(k)])],fMes)+'<button class="pri sm" data-q="compra">+ Compra</button></div>';
   const dv=caixaAtual().deveVM;if(dv>0.004)h+='<p class="note" style="display:block">Você deve <b>'+money(dv)+'</b> à Visual Mídia por compras pagas com o dinheiro dela. <button class="sm" data-new="despesas" data-cat="devolucao">Registrar devolução</button></p>';
-  if(!cs.length)return h+'<div class="empty">Nenhuma compra de mercadoria'+(fMes?' nesse mês':'')+'. Bolinhas, cápsulas, brindes e snacks entram aqui e vão para o estoque. Outros gastos ficam em <a href="#despesas">Despesas</a>.</div>';
+  if(!cs.length)return h+'<div class="empty">Nenhuma compra de mercadoria'+(fMes?' nesse mês':'')+'. Toque em <b>+ Compra</b> para lançar os produtos com quantidade, preço e frete: eles entram no estoque. Compras antigas sem itens (como as do Money Manager) ficam em <a href="#despesas">Despesas</a>, na categoria Brindes / mercadoria.</div>';
   h+='<table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th class="n">Qtd</th><th class="n">Valor</th><th class="n">Custo un.</th><th></th></tr></thead><tbody>'+cs.map(c=>
     '<tr><td>'+brDate(c.data)+'</td><td>'+esc(c.descricao||(pr(c.produtoId)||{}).nome)+(isVM(c)?' <span class="tag">pago pela Visual Mídia</span>':'')+(c.fornecedor?'<br><span class="mut">'+esc(c.fornecedor)+'</span>':'')+'</td><td class="n">'+(c.qtd||'')+'</td><td class="n"><b>'+money(c.valor)+'</b></td><td class="n">'+(num(c.qtd)?munit(num(c.valor)/num(c.qtd)):'')+'</td><td class="n"><button class="sm" data-edit="compras:'+esc(c.id)+'">Editar</button></td></tr>').join('')+
     '</tbody><tfoot><tr><td>Total</td><td>'+cs.length+' compra'+(cs.length===1?'':'s')+'</td><td></td><td class="n">'+money(cs.reduce((a,c)=>a+num(c.valor),0))+'</td><td></td><td></td></tr></tfoot></table>';
@@ -635,7 +636,7 @@ function vCompras(){
 }
 let fCat='';
 function vDespesas(){
-  let cs=sorted('compras').filter(c=>!isMer(c)&&!isSaldo(c));if(fMes)cs=cs.filter(c=>ym(c.data)===fMes);
+  let cs=sorted('compras').filter(c=>!isItem(c)&&!isSaldo(c));if(fMes)cs=cs.filter(c=>ym(c.data)===fMes);
   const tot=a=>a.reduce((x,c)=>x+num(c.valor),0),all=cs;if(fCat)cs=cs.filter(c=>c.categoria===fCat);
   let h='<div class="row"><h2 style="margin:0">Despesas</h2><span class="sp"></span>'+sel('fCat',[['','Todas as categorias'],...CATD],fCat)+sel('fMes3',[['','Todos os meses'],...months().map(k=>[k,ymLabel(k)])],fMes)+'<button class="pri sm" data-new="despesas">+ Despesa</button></div>';
   if(!all.length)return h+'<div class="empty">Nenhuma despesa'+(fMes?' nesse mês':'')+'. Manutenção, frete, aluguel de ponto, colaboradores, investimentos em máquinas e parcelas de empréstimo ficam aqui.</div>';
