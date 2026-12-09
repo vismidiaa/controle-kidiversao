@@ -279,10 +279,11 @@ function subscribe(){
   const ok=new Set(),need=want.length+1;status('Carregando…');
   const done=(k,snap)=>{if(!snap.metadata.fromCache)ok.add(k);netStatus(ok.size>=need)};
   const err=e=>{status('Erro');note('Erro ao ler os dados ('+esc(e&&e.code)+'). Recarregue a página.')};
-  for(const k of want)unsubs.push(F.onSnapshot(F.collection(fdb,k),snap=>{S[k]=snap.docs.map(d=>({id:d.id,...d.data()}));done(k,snap);render()},err));
+  for(const k of want)unsubs.push(F.onSnapshot(F.collection(fdb,k),snap=>{S[k]=snap.docs.map(d=>limpa({id:d.id,...d.data()}));done(k,snap);render()},err));
   if(role==='admin')unsubs.push(F.onSnapshot(F.collection(fdb,'acessos'),snap=>{ACC=snap.docs.map(d=>({id:d.id,...d.data()}));done('acessos',snap);render()},err));
-  else unsubs.push(F.onSnapshot(F.query(F.collection(fdb,'vendas'),F.where('criadoPor','==',me.uid)),snap=>{S.vendas=snap.docs.map(d=>({id:d.id,...d.data()}));done('vendas',snap);render()},err));
+  else unsubs.push(F.onSnapshot(F.query(F.collection(fdb,'vendas'),F.where('criadoPor','==',me.uid)),snap=>{S.vendas=snap.docs.map(d=>limpa({id:d.id,...d.data()}));done('vendas',snap);render()},err));
 }
+const limpa=o=>{if(typeof o.obs==='string')o.obs=o.obs.replace(/ do Money Manager/gi,'');return o};
 function netStatus(synced){status(!navigator.onLine?'Offline: salvando no aparelho':synced?'Sincronizado':'Sincronizando…')}
 addEventListener('online',()=>role&&netStatus(true));addEventListener('offline',()=>role&&netStatus(false));
 
