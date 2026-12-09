@@ -172,6 +172,8 @@ const isVM=c=>c.pagoPor==='vm';
 const CATD=[...Object.entries(CATS).filter(([k])=>k!=='mercadoria'),['mercadoria','Brindes / mercadoria (sem itens)']];
 const isMer=c=>!c.categoria||c.categoria==='mercadoria';
 const isSaldo=c=>c.categoria==='saldo';
+const isEst=c=>c.soEstoque===true;
+const isFora=c=>isSaldo(c)||isEst(c);
 const isItem=c=>isMer(c)&&!!c.produtoId;
 const STORE={despesas:'compras'};
 const TIPOS=['Bolinhas / cápsulas','Snacks e bebidas','Pelúcia / garra','Outra'];
@@ -183,7 +185,7 @@ const alertDays=()=>num(cfg().diasAlerta)||15;
 const KEYS=Object.keys(S);
 let FA=null,F=null,fdb=null,auth=null,me=null,role=null,unsubs=[],ACC=[];
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
-const KEEP=['criadoPor','criadoPorEmail','criadoEm'];
+const KEEP=['criadoPor','criadoPorEmail','criadoEm','soEstoque','cotacaoId'];
 function put(col,item){
   const id=item.id||uid();const body={...item};delete body.id;
   const prev=S[col].find(x=>x.id===id);
@@ -293,7 +295,7 @@ const pr=id=>S.produtos.find(p=>p.id===id);
 const bruto=v=>num(v.dinheiro)+num(v.pix);
 const liq=v=>bruto(v)-num(v.comissao);
 function mesTot(k){
-  const vs=S.vendas.filter(v=>ym(v.data)===k),cs=S.compras.filter(c=>ym(c.data)===k&&!isSaldo(c));
+  const vs=S.vendas.filter(v=>ym(v.data)===k),cs=S.compras.filter(c=>ym(c.data)===k&&!isFora(c));
   const op=cs.filter(c=>!FORA.includes(c.categoria)),sum=a=>a.reduce((x,c)=>x+num(c.valor),0);
   const fat=vs.reduce((a,v)=>a+bruto(v),0),com=vs.reduce((a,v)=>a+num(v.comissao),0),gas=sum(op);
   const inv=sum(cs.filter(c=>c.categoria==='investimento')),ec=cs.filter(c=>c.categoria==='emprestimo');
@@ -305,7 +307,7 @@ function mesTot(k){
 }
 function caixaAtual(){
   const sd=S.compras.filter(isSaldo),ini=-sd.reduce((a,c)=>a+num(c.valor),0),d=sd.map(c=>c.data).sort()[0]||'';
-  const ent=S.vendas.reduce((a,v)=>a+liq(v),0),sai=S.compras.filter(c=>!isSaldo(c)&&!isVM(c)).reduce((a,c)=>a+num(c.valor),0);
+  const ent=S.vendas.reduce((a,v)=>a+liq(v),0),sai=S.compras.filter(c=>!isFora(c)&&!isVM(c)).reduce((a,c)=>a+num(c.valor),0);
   const deveVM=S.compras.filter(isVM).reduce((a,c)=>a+num(c.valor),0)-S.compras.filter(c=>c.categoria==='devolucao').reduce((a,c)=>a+num(c.valor),0);
   return{tem:sd.length>0,ini,data:d,ent,sai,deveVM,v:ini+ent-sai};
 }
@@ -655,8 +657,9 @@ function vCompras(){
   const dv=caixaAtual().deveVM;if(dv>0.004)h+='<p class="note" style="display:block">Você deve <b>'+money(dv)+'</b> à Visual Mídia por compras pagas com o dinheiro dela. <button class="sm" data-new="despesas" data-cat="devolucao">Registrar devolução</button></p>';
   if(!cs.length)return h+'<div class="empty">Nenhuma compra com itens'+(fMes?' nesse mês':'')+'. Toque em <b>+ Compra</b> para lançar os produtos com quantidade, preço e frete: eles entram no estoque. Compras antigas sem itens (como as do Money Manager) ficam em <a href="#despesas">Despesas</a>, na categoria Brindes / mercadoria.</div>';
   h+='<table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th class="n">Qtd</th><th class="n">Valor</th><th class="n">Custo un.</th><th></th></tr></thead><tbody>'+cs.map(c=>
-    '<tr><td>'+brDate(c.data)+'</td><td>'+esc(c.descricao||(pr(c.produtoId)||{}).nome)+(isVM(c)?' <span class="tag">pago pela Visual Mídia</span>':'')+(c.fornecedor?'<br><span class="mut">'+esc(c.fornecedor)+'</span>':'')+'</td><td class="n">'+(c.qtd||'')+'</td><td class="n"><b>'+money(c.valor)+'</b></td><td class="n">'+(num(c.qtd)?munit(num(c.valor)/num(c.qtd)):'')+'</td><td class="n"><button class="sm" data-edit="compras:'+esc(c.id)+'">Editar</button></td></tr>').join('')+
-    '</tbody><tfoot><tr><td>Total</td><td>'+cs.length+' compra'+(cs.length===1?'':'s')+'</td><td></td><td class="n">'+money(cs.reduce((a,c)=>a+num(c.valor),0))+'</td><td></td><td></td></tr></tfoot></table>';
+    '<tr><td>'+brDate(c.data)+'</td><td>'+esc(c.descricao||(pr(c.produtoId)||{}).nome)+(isVM(c)?' <span class="tag">pago pela Visual Mídia</span>':'')+(isEst(c)?' <span class="tag">só estoque</span>':'')+(c.fornecedor?'<br><span class="mut">'+esc(c.fornecedor)+'</span>':'')+'</td><td class="n">'+(c.qtd||'')+'</td><td class="n"><b>'+money(c.valor)+'</b></td><td class="n">'+(num(c.qtd)?munit(num(c.valor)/num(c.qtd)):'')+'</td><td class="n"><button class="sm" data-edit="compras:'+esc(c.id)+'">Editar</button></td></tr>').join('')+
+    '</tbody><tfoot><tr><td>Total</td><td>'+cs.length+' compra'+(cs.length===1?'':'s')+'</td><td></td><td class="n">'+money(cs.filter(c=>!isEst(c)).reduce((a,c)=>a+num(c.valor),0))+'</td><td></td><td></td></tr></tfoot></table>';
+  if(cs.some(isEst))h+='<p class="hint">“Só estoque”: compra lançada só para controlar os itens e o custo de cada um. O valor já está nas despesas, então não entra de novo no lucro, no caixa nem no total acima.</p>';
   return h+'<div class="row" style="margin-top:16px"><button class="sm" data-csv="compras">Baixar CSV</button><button class="sm" data-csv="compras" data-copy="1">Copiar CSV</button></div>';
 }
 let fCat='';
