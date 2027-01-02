@@ -1197,8 +1197,8 @@ const recText=()=>{const L=[];
   for(const r of recRows){
     if(r.t==='hr'){L.push('');continue}
     if(r.t==='c'){L.push(r.bold?'*'+r.a+'*':String(r.a));continue}
-    if(r.t==='l'){const i=recIco(r.a);L.push(r.top?i+'*'+r.a+': '+r.b+'*':i+r.a+': *'+r.b+'*');continue}
-    if(r.t==='p'){L.push(recIco(r.a)+r.a);continue}
+    if(r.t==='l'){L.push('',recIco(r.a)+r.a,'*'+(r.s==='-'?'- ':'')+r.b+'*');continue}
+    if(r.t==='p'){L.push('',recIco(r.a)+r.a);continue}
     L.push(String(r.a))}
   return L.join('\n').replace(/\n{3,}/g,'\n\n').trim()};
 $('#rclose').onclick=()=>$('#ovr').classList.remove('on');
