@@ -1191,17 +1191,16 @@ function showRecibo(v){
   $('#rcpt').innerHTML='<div class="rc">'+recRows.map(r=>r.t==='hr'?'<hr>':r.t==='c'?'<div class="c'+(r.bold?' big':'')+'">'+esc(r.a)+'</div>':r.t==='l'?'<div class="l'+(r.bold?' big':'')+(r.top?' tot':'')+(rsSplit(r.b)?' m':'')+'"><span>'+esc(r.a)+'</span>'+(rsSplit(r.b)?'<span class="s">'+esc(r.s||'')+'</span><span>R$</span><span>'+esc(rsSplit(r.b).n)+'</span>':'<span>'+esc(r.b)+'</span>')+'</div>':r.t==='sig'?'<div class="sig">'+esc(r.a)+'</div>':'<div>'+esc(r.a)+'</div>').join('')+'</div>';
   $('#ovr').classList.add('on');
 }
-/* texto para o WhatsApp: vai entre ``` (letra de largura fixa), então as colunas ficam alinhadas */
-const recText=()=>{const W=32,L=[],nw=Math.max(0,...recRows.map(r=>r.t==='l'&&rsSplit(r.b)?rsSplit(r.b).n.length:0));
+/* texto para o WhatsApp: sem colunas (no celular elas quebram), uma informação por linha, com negrito do WhatsApp */
+const recIco=a=>{const k=[['Data','📅'],['Ponto','📍'],['Responsável','👤'],['Espécie','💵'],['Pix','📲'],['Arrecadado','💰'],['Comissão','➖'],['Valor restante','✅'],['Reposto','🎁'],['Obs','📝']].find(x=>String(a).startsWith(x[0]));return k?k[1]+' ':''};
+const recText=()=>{const L=[];
   for(const r of recRows){
-    if(r.t==='hr'){L.push('-'.repeat(W));continue}
-    if(r.t==='c'){const t=String(r.a);L.push(' '.repeat(Math.max(0,Math.floor((W-t.length)/2)))+t);continue}
-    if(r.t==='l'){const m=rsSplit(r.b);
-      if(m){if(r.top)L.push('-'.repeat(W));const tail=(r.s||' ')+' R$ '+m.n.padStart(nw);L.push(String(r.a).slice(0,W-tail.length-1).padEnd(W-tail.length)+tail)}
-      else{const a=String(r.a),b=String(r.b);L.push(a.length+b.length+1<=W?a+' '.repeat(W-a.length-b.length)+b:a+': '+b)}
-      continue}
+    if(r.t==='hr'){L.push('');continue}
+    if(r.t==='c'){L.push(r.bold?'*'+r.a+'*':String(r.a));continue}
+    if(r.t==='l'){const i=recIco(r.a);L.push(r.top?i+'*'+r.a+': '+r.b+'*':i+r.a+': *'+r.b+'*');continue}
+    if(r.t==='p'){L.push(recIco(r.a)+r.a);continue}
     L.push(String(r.a))}
-  return '```\n'+L.join('\n')+'\n```'};
+  return L.join('\n').replace(/\n{3,}/g,'\n\n').trim()};
 $('#rclose').onclick=()=>$('#ovr').classList.remove('on');
 $('#ovr').addEventListener('click',e=>{if(e.target.id==='ovr')$('#ovr').classList.remove('on')});
 $('#rcopy').onclick=async()=>{try{await navigator.clipboard.writeText(recText());toast('Texto copiado: cole no WhatsApp.')}catch(e){toast('Não foi possível copiar.')}};
